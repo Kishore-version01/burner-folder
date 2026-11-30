@@ -1,10 +1,10 @@
 # Burner Folder 📁🔥
 
-> **Local Ephemeral File Sharing Prototype (Project BurntWood)**  
-> Prove whether a folder of files can become permanently inaccessible after a time-based countdown, running entirely locally with zero server infrastructure.
+> **An Experimental Self-Expiring File Container (Project BurntWood)**  
+> A local-first experimental application exploring ephemeral file distribution, time-bound access, AES-256-GCM encrypted payloads, crash recovery, and automated filesystem cleanup with zero server infrastructure.
 
-[![Python](https://img.shields.io/badge/Python-3.8+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![Cryptography](https://img.shields.io/badge/Cryptography-Fernet%20(AES--128--CBC)-orange)](#cryptographic-design)
+[![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Cryptography](https://img.shields.io/badge/Cryptography-AES--256--GCM%20%7C%20PBKDF2-orange)](#cryptographic-design)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-brightgreen)](#cross-platform-support)
 [![Architecture](https://img.shields.io/badge/Architecture-100%25%20Local%20%2F%20Zero--Server-blue)](#operational-lifecycle)
 
@@ -53,8 +53,8 @@ Traditional file encryption tools require recipients to store and manage private
 1. **The Local DRM Paradox (Analog Hole & Memory)**:
    - Once a file is decrypted and displayed on screen, the recipient can take screenshots, photograph the screen, or copy/paste content. Preventing a user from copying data displayed on hardware they physically control is fundamentally impossible without proprietary OS-level hardware DRM (e.g. Widevine/FairPlay).
 
-2. **Plaintext Key Accessibility**:
-   - In this prototype, `launcher.py` contains the Fernet key in plain text to maintain transparency, readability, and zero obfuscation. A technically proficient recipient can open `launcher.py` in a text editor *before* running it, copy the key, and decrypt the files manually without starting the countdown.
+2. **Embedded Key vs. Passphrase Mode**:
+   - In default **Embedded Key Mode**, `launcher.py` stores the AES-256 key in plain text for zero-prompt convenience—a recipient can inspect `launcher.py` before running it. Use `--password` (`PBKDF2-HMAC-SHA256`) whenever you want **zero-key-on-disk** protection.
 
 3. **Copy-on-View During the Active Window**:
    - While the temporary folder is open in File Explorer during the countdown, a recipient can copy or drag-and-drop the files to another location on their drive before the timer reaches zero.
@@ -63,25 +63,28 @@ Traditional file encryption tools require recipients to store and manage private
    - The cleanup routines utilize standard operating system deletion calls (`shutil.rmtree` / `unlink`). On unencrypted drives (especially older HDDs), forensic data recovery software could potentially recover file fragments from unallocated space. It does not perform multi-pass cryptographic data wiping (e.g., DoD 5220.22-M).
 
 5. **Abrupt Process Termination / Power Loss**:
-   - While `Ctrl+C` triggers an immediate self-destruction sequence, an unhandled kill signal (such as `kill -9` or Windows Task Manager "End Process Tree") or sudden power failure terminates Python before the `finally:` block executes, potentially leaving decrypted files in `%TEMP%`.
+   - `Ctrl+C` and `SIGTERM` trigger immediate cleanup, and a detached watchdog handles `SIGKILL` / terminal-close events. However, if power is lost—or if both `launcher.py` and its watchdog are terminated via Task Manager's *End process tree*—decrypted files remain in `%TEMP%` until `launcher.py` is run again (when `session.json` recovery purges them).
 
 ### What This Experiment Actually Achieves:
 - **Zero-Server Ephemeral Sharing**: Proves a zero-infrastructure workflow for sharing sensitive packages that automatically clean up after themselves.
 - **Protection Against Forgotten / Leaked Files**: Prevents sensitive files from lingering forgotten on a recipient's desktop or downloads folder indefinitely.
-- **Cold-Storage Security**: Files in transit and sitting on disk remain strong AES-128-CBC ciphertext until explicitly launched.
+- **Cold-Storage Security**: Files in transit and sitting on disk remain strong AES-256-GCM ciphertext until explicitly launched.
 
 ---
 
 ## Key Features
 
+- 🔐 **AES-256-GCM + Optional Passphrase Mode (`--password`)**: Derives the encryption key at runtime via `PBKDF2-HMAC-SHA256` (600,000 iterations) so no key ever touches disk.
+- 📂 **Recursive Directory Packaging**: Preserves nested folder structures inside `payload/` with path-traversal protection on extraction.
+- 🔄 **Crash & Interruption Recovery**: Tracks non-sensitive wall-clock state in `session.json` so force-killed sessions purge orphaned temp files and enforce expiration on the next launch.
+- 📋 **Burn Audit Report**: Outputs a structured lifecycle summary (Session ID, timestamps, file/directory counts, cleanup status) without logging sensitive contents.
 - ⏱️ **Configurable Ephemeral Window**: Set any access timer (e.g., 30s, 60s, 300s) with a live, in-terminal countdown.
 - 🧹 **Two-Tier Self-Destruction**:
-  - Ephemeral decrypted files wiped from `%TEMP%` / `/tmp`.
-  - Encrypted payload files wiped from disk, key permanently wiped from `launcher.py`.
-- 📁 **Folder Preservation Architecture**: Does not delete the root directory itself, preventing OS file-locking crashes (`WinError 32`), terminal displacement, and confusing folder disappearance.
-- 🪦 **Informative Tombstone State**: Re-running `launcher.py` after expiration displays a clean, readable message confirming that the data was permanently destroyed.
+  - Ephemeral decrypted files wiped from `%TEMP%` / `/tmp` (with retry/read-only handling for Windows locks).
+  - Encrypted payload files wiped from disk; key material permanently overwritten in `launcher.py`.
+- 📦 **One-Command Sharing (`--zip`)**: Optionally bundle the generated Burner folder into a `.zip` archive.
+- 📁 **Folder Preservation & Tombstone State**: Does not delete the root directory itself, preventing OS file-locking crashes (`WinError 32`), and leaves an informative tombstone on re-run.
 - 🖥️ **Cross-Platform OS Integration**: Automatically opens Windows File Explorer, macOS Finder, or Linux file managers (`xdg-open`).
-- ⚡ **Zero Infrastructure**: Operates 100% locally with standard Python. No Docker, no databases, no cloud APIs, and no administrator privileges required.
 
 ---
 
@@ -90,7 +93,7 @@ Traditional file encryption tools require recipients to store and manage private
 ```mermaid
 flowchart TD
     A["Source Folder (Untouched)"] -->|create_burner.py| B["Burner Package Created"]
-    B --> C["Burner_<name>/\n├── launcher.py (Contains Key & Timer)\n└── payload/*.enc (Fernet Ciphertext)"]
+    B --> C["Burner_<name>/\n├── launcher.py (Key/Salt & Timer)\n└── payload/*.enc (AES-256-GCM Ciphertext)"]
     C -->|Share as .zip / Direct Run| D["Recipient runs python launcher.py"]
     D --> E["Decrypts into %TEMP%/burner_access_..."]
     E --> F["Opens Native OS File Explorer"]
@@ -110,17 +113,20 @@ flowchart TD
 
 ```text
 Project BurntWood/
-├── create_burner.py        # Interactive CLI wizard & packaging script
-├── launcher_template.py    # Production-tested template for generated launchers
-├── Burner/                 # Baseline prototype implementation
-│   ├── launcher.py         # Baseline manual launcher
-│   ├── encrypt_setup.py    # One-time manual key generator & encryptor
-│   └── payload/            # Encrypted test files (.enc)
-├── test_source_files/      # Sample source files for testing
+├── create_burner.py            # Interactive CLI wizard & AES-256-GCM packager
+├── launcher_template.py        # Template for generated launchers (watchdog + reaper)
+├── docs/
+│   ├── testing-guide.md        # Step-by-step manual verification walkthrough
+│   └── threat-model.md         # Asset analysis & failure-mode documentation
+├── tests/
+│   └── test_burner_lifecycle.py # Automated pytest lifecycle suite
+├── test_source_files/          # Sample source files for testing
 │   ├── credentials.json
 │   ├── mission.csv
 │   └── secret_notes.txt
-└── README.md               # Project documentation
+├── requirements.txt            # Python dependencies
+├── LICENSE                     # MIT License
+└── README.md                   # Project documentation
 ```
 
 ---
@@ -128,8 +134,8 @@ Project BurntWood/
 ## Prerequisites & Installation
 
 ### Requirements
-- **Python**: Version 3.8 or higher.
-- **Dependencies**: `cryptography` package.
+- **Python**: Version 3.10 or higher.
+- **Dependencies**: `cryptography` package (install via `pip install -r requirements.txt`).
 
 ### Installation
 
@@ -153,7 +159,7 @@ Launch the interactive creation wizard:
 python create_burner.py
 ```
 
-The wizard will guide you through four simple prompts:
+The wizard will guide you through six prompts (or use [CLI flags](#command-line-options)):
 
 ```text
 =================================================================
@@ -163,19 +169,24 @@ This wizard will package any folder into a self-destructing Burner folder.
 Original files will remain untouched.
 
 Enter path to source folder to burn: test_source_files
--> Found 3 file(s) in source directory.
+-> Found 3 file(s) in source directory (including subdirectories).
 
 Enter destination path for Burner folder [default: Burner_test_source_files]: [Press Enter]
 Enter countdown timer in seconds [default: 60]: 30
+Protect with a passphrase (key never stored on disk)? (y/n) [default: n]: y
+Enter passphrase to lock Burner folder: ********
+Confirm passphrase: ********
 Permanently burn payload files & key after viewing? (y/n) [default: y]: [Press Enter]
+Also create a .zip archive for sharing? (y/n) [default: n]: [Press Enter]
 
 =================================================================
- CREATING BURNER FOLDER PACKAGE
+ CREATING BURNER FOLDER PACKAGE (AES-256-GCM)
 =================================================================
 Source Folder     : ...\test_source_files
 Destination Folder: ...\Burner_test_source_files
 Countdown Window  : 30 seconds
-Self-Destruct Mode: PERMANENT BURN (Wipes files & keys, leaves folder)
+Encryption Mode   : PBKDF2-HMAC-SHA256 + AES-256-GCM (Zero-key-on-disk)
+Self-Destruct Mode: PERMANENT BURN (Wipes files & keys)
 =================================================================
 
 [1/3] Encrypting 3 file(s) into payload/...
@@ -183,7 +194,7 @@ Self-Destruct Mode: PERMANENT BURN (Wipes files & keys, leaves folder)
   [OK] Encrypted: mission.csv -> payload/mission.csv.enc
   [OK] Encrypted: secret_notes.txt -> payload/secret_notes.txt.enc
 
-[2/3] Generating launcher.py configured with key and timer...
+[2/3] Generating launcher.py from template...
   [OK] Created: launcher.py
 
 [3/3] Finalizing...
@@ -213,10 +224,10 @@ python launcher.py
    ==> Time remaining:  28s [Files active in temp folder]
    ```
 4. When the countdown reaches `0` (or if you press `Ctrl+C`):
-   - The temporary decrypted files are purged.
-   - The `payload/` directory is wiped.
-   - The encryption key is overwritten.
-   - The cycle completes.
+   - The temporary decrypted files are purged (or armed for deferred cleanup if locked by another app).
+   - The `payload/` directory and `session.json` are wiped.
+   - The cryptographic material in `launcher.py` is overwritten with an audit tombstone.
+   - A structured **BURNER REPORT** is printed.
 
 If anyone attempts to run `python launcher.py` a second time:
 
@@ -225,10 +236,14 @@ If anyone attempts to run `python launcher.py` a second time:
  BURNER FOLDER - STATUS: EXPIRED & DESTROYED
 =================================================================
 This Burner Folder has already self-destructed.
-All payload files and encryption keys were permanently destroyed.
-No data can be recovered.
+All payload files and cryptographic material were destroyed.
+Session ID     : 439225A2
+Expired At     : 2026-11-29 17:40:17 UTC
+Cleanup Status : SUCCESS
 =================================================================
 ```
+
+> **Want to test all edge cases?** See the step-by-step [Manual Testing Guide](docs/testing-guide.md) (Safe Mode, Passphrase Mode, `SIGKILL` Watchdog, `session.json` recovery, and Locked-File Deferred Reaper).
 
 ---
 
@@ -238,21 +253,29 @@ For automated workflows, scripts, or advanced users, `create_burner.py` supports
 
 | Flag | Short | Type | Default | Description |
 |---|---|---|---|---|
-| `--source` | `-s` | `string` | *None* | Path to the folder containing source files to package. |
+| `--source` | `-s` | `string` | *None* | Path to the folder containing source files to package (recursive). |
 | `--output` | `-o` | `string` | `./Burner_<name>` | Output directory path for the generated Burner folder. |
 | `--timer` | `-t` | `int` | `60` | Number of seconds files remain accessible. |
+| `--password` | `-p` | `flag` | `False` | Protect with a passphrase (`PBKDF2-HMAC-SHA256`, zero-key-on-disk). |
+| `--zip` | `-z` | `flag` | `False` | Also generate a distributable `.zip` archive. |
 | `--safe` | | `flag` | `False` | **Safe Mode**: Leaves the encrypted payload intact for repeated testing. |
 
 ### Examples
 
-**Standard 45-second Burner folder:**
+**Passphrase-protected 45-second Burner folder with `.zip` export:**
 ```powershell
-python create_burner.py --source ./test_source_files --output ./Burner_Confidential --timer 45
+python create_burner.py --source ./test_source_files --output ./Burner_Confidential --timer 45 --password --zip
 ```
 
 **Safe Mode (keep encrypted payload for repeated testing):**
 ```powershell
 python create_burner.py --source ./test_source_files --output ./Burner_Test --timer 15 --safe
+```
+
+### Running Automated Tests
+```powershell
+pip install pytest
+python -m pytest -v
 ```
 
 ---
@@ -299,27 +322,22 @@ Share the `.zip` along with these instructions:
 
 ## Cryptographic & Security Design
 
-- **Cipher**: [Fernet](https://cryptography.io/en/latest/fernet/) symmetric encryption built on:
-  - **AES-128-CBC** for encryption.
-  - **HMAC-SHA256** for message authentication and integrity verification.
-  - **PKCS7** padding.
-- **Key Storage**: 
-  - Each burner package receives an independent, freshly generated 256-bit Fernet key.
-  - Keys are held strictly inside the package's `launcher.py` and in memory during execution.
-  - The key is permanently overwritten on disk immediately upon timer expiry.
-- **Ephemeral Sandbox**:
-  - Decrypted files reside only within an isolated temporary directory created via `tempfile.mkdtemp()`.
-  - Windows file handles and explorer windows are accounted for before final directory cleanup.
-- **Security Boundaries & Threat Model**:
-  - *What it guarantees*: Cold storage security (files cannot be opened without running the launcher) and post-expiry inaccessibility (files and keys are wiped from disk).
-  - *Out of Scope*: Does not prevent recipients from taking screenshots, copying files out of the temporary folder while the timer is active, or dumping RAM while the process is live.
+- **Cipher**: **AES-256-GCM** (`cryptography.hazmat.primitives.ciphers.aead.AESGCM`) with a fresh 12-byte random nonce per file for authenticated encryption (confidentiality + integrity).
+- **Key Management**:
+  - **Passphrase Mode (`--password`)**: Derives the 256-bit key at runtime using `PBKDF2-HMAC-SHA256` (600,000 iterations, 16-byte random salt). No key or password is ever stored on disk.
+  - **Embedded Mode (default)**: Generates a random 256-bit key stored in `launcher.py` and overwritten with a tombstone upon expiration.
+- **Crash, `SIGKILL`, & Locked-File Recovery**:
+  - Active sessions write non-sensitive wall-clock metadata (`session_id`, `expires_at`, `temp_dir`) to `session.json` and spawn a detached **watchdog process** that purges `%TEMP%` and burns `payload/` even if `launcher.py` is force-killed (`kill -9` / Task Manager).
+  - If an external application (e.g., Excel) holds an exclusive Windows file lock (`WinError 32`) past the countdown, a detached **deferred temp reaper** polls until the app closes and deletes the remaining temp directory automatically.
+  - If power is lost, `session.json` triggers cleanup on the next launch.
+- **Threat Model**: See [docs/threat-model.md](docs/threat-model.md) for full asset analysis, adversary scenarios, and *"What happens when things go wrong?"* documentation.
 
 ---
 
 ## Troubleshooting & FAQ
 
 #### Q: Getting `SyntaxError: unterminated string literal` on line 138?
-This was resolved in the latest release by transitioning to [`launcher_template.py`](file:///c:/Users/kk141/OneDrive/Desktop/Programs/Project%20BurntWood/launcher_template.py). If you encounter this in an older generated folder, simply recreate it using `python create_burner.py`.
+This was resolved in the latest release by transitioning to [`launcher_template.py`](launcher_template.py). If you encounter this in an older generated folder, simply recreate it using `python create_burner.py`.
 
 #### Q: Getting `ModuleNotFoundError: No module named 'cryptography'`?
 Install the required cryptography library:
@@ -329,6 +347,9 @@ pip install cryptography
 
 #### Q: What happens if I close the terminal early with `Ctrl+C`?
 The script intercepts `KeyboardInterrupt` and immediately triggers the self-destruction sequence, ensuring no decrypted files are left behind in the OS temporary directory.
+
+#### Q: What happens if a file is open in Excel (or another app) when the timer expires?
+On Windows, apps like Excel hold an exclusive file lock (`WinError 32`), preventing immediate deletion while open. `launcher.py` immediately burns `payload/` and the encryption key, prints `PARTIAL (DEFERRED_REAPER_ARMED)`, and spawns a detached background reaper that deletes the remaining `%TEMP%` files automatically as soon as you close the app.
 
 #### Q: Why didn't the Burner folder delete itself entirely?
 Operating systems (especially Windows) hold open file locks on the currently executing script and the current working directory. Deleting the parent directory while inside it causes OS access errors (`WinError 32`). Leaving the folder preserved with an empty payload and a tombstone notice ensures 100% clean, error-free execution while guaranteeing total data destruction.
