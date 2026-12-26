@@ -1,0 +1,19 @@
+[MAIN]
+py-version = 3.10
+fail-under = 9.0
+
+[MESSAGES CONTROL]
+# Intentional patterns in this project:
+# - duplicate-code: launcher_template.py must stay standalone; crypto helpers are duplicated.
+# - too-many-arguments / -positional-arguments / -locals / -statements / -branches:
+#   scoped via inline disables with rationale on create_burner_package, spawn_watchdog, and main().
+disable =
+    duplicate-code
+
+[FORMAT]
+max-line-length = 100
+
+[DESIGN]
+max-locals = 30
+max-branches = 20
+max-statements = 110

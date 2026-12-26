@@ -1,0 +1,48 @@
+[project]
+name = "burner-folder"
+version = "0.2.0"
+description = "Experimental local-first, self-expiring encrypted file container (AES-256-GCM)"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [{ name = "Project BurntWood" }]
+keywords = ["encryption", "aes-256-gcm", "ephemeral", "security", "cli", "local-first"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Education",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security :: Cryptography",
+]
+dependencies = ["cryptography>=41.0.0"]
+
+[project.urls]
+Homepage = "https://github.com/Kishore-version01/burner-folder"
+Repository = "https://github.com/Kishore-version01/burner-folder"
+Issues = "https://github.com/Kishore-version01/burner-folder/issues"
+Changelog = "https://github.com/Kishore-version01/burner-folder/blob/main/CHANGELOG.md"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+exclude = [".venv", "venv", "Burner*"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "S", "RUF", "BLE"]
+
+[tool.ruff.lint.per-file-ignores]
+# Template placeholders are replaced at generation time; the launcher opens local
+# file managers and uses best-effort cleanup where broad exception handling is required.
+"launcher_template.py" = ["F821", "S603", "S606", "S607", "S110", "BLE001"]
+# Tests intentionally use asserts, subprocesses, and broad exception guards in polling loops.
+"tests/*" = ["S101", "S105", "S106", "S603", "S607", "BLE001", "S110"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
