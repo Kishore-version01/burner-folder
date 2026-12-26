@@ -1,10 +1,13 @@
-import os
-import sys
-import shutil
-import getpass
+"""Create standalone AES-256-GCM encrypted, self-destructing Burner folders."""
+
 import argparse
+import getpass
+import os
+import shutil
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
+
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
@@ -13,7 +16,38 @@ PBKDF2_ITERATIONS = 600_000
 NONCE_SIZE = 12
 
 
-def derive_key_from_password(password: str, salt: bytes, iterations: int = PBKDF2_ITERATIONS) -> bytes:
+def validate_source_output_paths(source_path: Path, output_path: Path) -> str | None:
+    """Returns an error message when source and output paths overlap, else None."""
+    resolved_source = source_path.resolve()
+    resolved_output = output_path.resolve()
+    if resolved_output == resolved_source:
+        return "Output folder must be different from the source folder."
+    if resolved_output.is_relative_to(resolved_source):
+        return "Output folder cannot be inside the source folder."
+    if resolved_source.is_relative_to(resolved_output):
+        return "Source folder cannot be inside the output folder."
+    return None
+
+
+def prepare_output_directory(output_path: Path, force: bool) -> str | None:
+    """Validates the output target; removes a non-empty target when force is set."""
+    if not output_path.exists():
+        return None
+    if not output_path.is_dir():
+        return f"Output path exists and is not a directory: {output_path}"
+    if any(output_path.iterdir()):
+        if not force:
+            return (
+                f"Output folder already exists and is not empty: {output_path} "
+                "(use --force to overwrite)"
+            )
+        shutil.rmtree(output_path)
+    return None
+
+
+def derive_key_from_password(
+    password: str, salt: bytes, iterations: int = PBKDF2_ITERATIONS
+) -> bytes:
     """Derives a 256-bit AES key from a passphrase using PBKDF2-HMAC-SHA256."""
     kdf = PBKDF2HMAC(
         algorithm=hashes.SHA256(),
@@ -31,6 +65,8 @@ def encrypt_bytes(plaintext: bytes, key: bytes) -> bytes:
     return nonce + ciphertext
 
 
+# Standalone packager config: many arguments/locals by design; refactor deferred.
+# pylint: disable=too-many-arguments, too-many-positional-arguments, too-many-locals
 def create_burner_package(
     source_path: Path,
     output_path: Path,
@@ -38,8 +74,13 @@ def create_burner_package(
     burn_after_reading: bool = True,
     password: str | None = None,
     create_zip: bool = False,
+    force: bool = False,
 ):
     """Packages source files (recursively) into a standalone AES-256-GCM Burner Folder."""
+    path_error = validate_source_output_paths(source_path, output_path)
+    if path_error:
+        print(f"[ERROR] {path_error}")
+        sys.exit(1)
     require_password = password is not None
     created_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
@@ -49,8 +90,16 @@ def create_burner_package(
     print(f"Source Folder     : {source_path}")
     print(f"Destination Folder: {output_path}")
     print(f"Countdown Window  : {countdown_seconds} seconds")
-    print(f"Encryption Mode   : {'PBKDF2-HMAC-SHA256 + AES-256-GCM (Zero-key-on-disk)' if require_password else 'AES-256-GCM (Embedded key)'}")
-    print(f"Self-Destruct Mode: {'PERMANENT BURN (Wipes files & keys)' if burn_after_reading else 'SAFE (Keep payload)'}")
+    encryption_mode = (
+        "PBKDF2-HMAC-SHA256 + AES-256-GCM (Zero-key-on-disk)"
+        if require_password
+        else "AES-256-GCM (Embedded key)"
+    )
+    destruct_mode = (
+        "PERMANENT BURN (Wipes files & keys)" if burn_after_reading else "SAFE (Keep payload)"
+    )
+    print(f"Encryption Mode   : {encryption_mode}")
+    print(f"Self-Destruct Mode: {destruct_mode}")
     print("=" * 65)
 
     files = sorted(f for f in source_path.rglob("*") if f.is_file())
@@ -58,9 +107,16 @@ def create_burner_package(
         print(f"[ERROR] No files found in source folder: {source_path}")
         sys.exit(1)
 
+    try:
+        output_error = prepare_output_directory(output_path, force)
+    except OSError as exc:
+        print(f"[ERROR] Could not prepare output folder: {exc}")
+        sys.exit(1)
+    if output_error:
+        print(f"[ERROR] {output_error}")
+        sys.exit(1)
+
     payload_dir = output_path / "payload"
-    if output_path.exists():
-        shutil.rmtree(payload_dir, ignore_errors=True)
     payload_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Derive or generate 256-bit AES key
@@ -83,7 +139,9 @@ def create_burner_package(
 
         encrypted = encrypt_bytes(file_path.read_bytes(), key)
         dest_file.write_bytes(encrypted)
-        print(f"  [OK] Encrypted: {rel_path} -> payload/{rel_path.with_name(rel_path.name + '.enc')}")
+        print(
+            f"  [OK] Encrypted: {rel_path} -> payload/{rel_path.with_name(rel_path.name + '.enc')}"
+        )
 
     # Clear key from local scope
     key = b""
@@ -156,6 +214,7 @@ def prompt_password() -> str:
 
 
 def interactive_wizard():
+    """Prompts the user for burner options and creates the package."""
     print("=" * 65)
     print(" BURNER FOLDER CREATION WIZARD")
     print("=" * 65)
@@ -182,14 +241,35 @@ def interactive_wizard():
     # 2. Destination folder
     default_out_name = f"Burner_{source_path.name}"
     default_out_path = source_path.parent / default_out_name
-    raw_output = input(f"Enter destination path for Burner folder [default: {default_out_name}]: ").strip().strip('"').strip("'")
+    raw_output = (
+        input(f"Enter destination path for Burner folder [default: {default_out_name}]: ")
+        .strip()
+        .strip('"')
+        .strip("'")
+    )
     output_path = default_out_path if not raw_output else Path(raw_output).resolve()
 
+    path_error = validate_source_output_paths(source_path, output_path)
+    if path_error:
+        print(f"[ERROR] {path_error}")
+        sys.exit(1)
+
+    force = False
     if output_path.exists():
-        confirm = input(f"Warning: '{output_path}' already exists. Overwrite contents? (y/n) [default: y]: ").strip().lower()
+        if not output_path.is_dir():
+            print(f"[ERROR] Output path exists and is not a directory: {output_path}")
+            sys.exit(1)
+        confirm = (
+            input(
+                f"Warning: '{output_path}' already exists. Overwrite contents? (y/n) [default: y]: "
+            )
+            .strip()
+            .lower()
+        )
         if confirm and not confirm.startswith("y"):
             print("Aborted.")
             sys.exit(0)
+        force = True
 
     # 3. Countdown duration
     while True:
@@ -207,28 +287,65 @@ def interactive_wizard():
             print("Please enter a valid whole number of seconds.")
 
     # 4. Password protection
-    raw_pwd = input("Protect with a passphrase (key never stored on disk)? (y/n) [default: n]: ").strip().lower()
+    raw_pwd = (
+        input("Protect with a passphrase (key never stored on disk)? (y/n) [default: n]: ")
+        .strip()
+        .lower()
+    )
     password = prompt_password() if raw_pwd.startswith("y") else None
 
     # 5. Self-destruct mode
-    raw_burn = input("Permanently burn payload files & key after viewing? (y/n) [default: y]: ").strip().lower()
+    raw_burn = (
+        input("Permanently burn payload files & key after viewing? (y/n) [default: y]: ")
+        .strip()
+        .lower()
+    )
     burn_after_reading = not raw_burn.startswith("n")
 
     # 6. Zip export
     raw_zip = input("Also create a .zip archive for sharing? (y/n) [default: n]: ").strip().lower()
     create_zip = raw_zip.startswith("y")
 
-    create_burner_package(source_path, output_path, countdown_seconds, burn_after_reading, password, create_zip)
+    create_burner_package(
+        source_path,
+        output_path,
+        countdown_seconds,
+        burn_after_reading,
+        password,
+        create_zip,
+        force,
+    )
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Create a standalone self-destructing Burner Folder (AES-256-GCM).")
+    """Parses CLI arguments and creates a Burner Folder."""
+    parser = argparse.ArgumentParser(
+        description="Create a standalone self-destructing Burner Folder (AES-256-GCM)."
+    )
     parser.add_argument("--source", "-s", type=str, help="Source folder containing files to burn.")
-    parser.add_argument("--output", "-o", type=str, help="Output destination for the burner folder.")
-    parser.add_argument("--timer", "-t", type=int, default=60, help="Countdown timer in seconds (default: 60).")
-    parser.add_argument("--safe", action="store_true", help="Safe mode: keep payload and launcher on disk after timer.")
-    parser.add_argument("--password", "-p", action="store_true", help="Protect with a passphrase (PBKDF2-HMAC-SHA256; zero-key-on-disk).")
-    parser.add_argument("--zip", "-z", action="store_true", help="Also generate a distributable .zip archive.")
+    parser.add_argument(
+        "--output", "-o", type=str, help="Output destination for the burner folder."
+    )
+    parser.add_argument(
+        "--timer", "-t", type=int, default=60, help="Countdown timer in seconds (default: 60)."
+    )
+    parser.add_argument(
+        "--safe",
+        action="store_true",
+        help="Safe mode: keep payload and launcher on disk after timer.",
+    )
+    parser.add_argument(
+        "--password",
+        "-p",
+        action="store_true",
+        help="Protect with a passphrase (PBKDF2-HMAC-SHA256; zero-key-on-disk).",
+    )
+    parser.add_argument(
+        "--zip", "-z", action="store_true", help="Also generate a distributable .zip archive."
+    )
+    parser.add_argument(
+        "--force", action="store_true", help="Overwrite an existing non-empty output folder."
+    )
 
     args = parser.parse_args()
     burn_after_reading = not args.safe
@@ -243,13 +360,29 @@ def main():
             print(f"[ERROR] Source folder does not exist: {source_path}")
             sys.exit(1)
 
-        output_path = Path(args.output).resolve() if args.output else source_path.parent / f"Burner_{source_path.name}"
+        output_path = (
+            Path(args.output).resolve()
+            if args.output
+            else source_path.parent / f"Burner_{source_path.name}"
+        )
+        path_error = validate_source_output_paths(source_path, output_path)
+        if path_error:
+            print(f"[ERROR] {path_error}")
+            sys.exit(1)
 
         password = None
         if args.password:
             password = os.environ.get("BURNER_PASSWORD") or prompt_password()
 
-        create_burner_package(source_path, output_path, args.timer, burn_after_reading, password, args.zip)
+        create_burner_package(
+            source_path,
+            output_path,
+            args.timer,
+            burn_after_reading,
+            password,
+            args.zip,
+            args.force,
+        )
     else:
         interactive_wizard()
 

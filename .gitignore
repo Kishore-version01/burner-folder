@@ -4,6 +4,8 @@ __pycache__/
 *$py.class
 *.egg-info/
 .pytest_cache/
+.ruff_cache/
+.pylint.d/
 
 # Virtual environments
 .venv/
@@ -11,9 +13,11 @@ venv/
 env/
 
 # Generated Burner packages & archives
-Burner_*/
+Burner*/
 *.zip
+*.enc
+session.json
 
-# OS files
+# Local tooling / OS files
 .DS_Store
 Thumbs.db

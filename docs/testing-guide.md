@@ -1,7 +1,7 @@
 # Step-by-Step Manual Testing Guide
 
 This guide walks through verifying every V0.2 feature and edge-case defense using the included `test_source_files/` directory.  
-*(All generated `Burner_*` folders and `.zip` archives are ignored by `.gitignore`.)*
+*(Generated `Burner*` folders, `.zip` archives, `session.json`, and `*.enc` payloads are ignored by `.gitignore`.)*
 
 ---
 
@@ -46,7 +46,8 @@ Tests **zero-key-on-disk** (`PBKDF2-HMAC-SHA256`, 600,000 iterations) and perman
 5. Enter the **correct** password to unlock and start the 15-second window.
 6. After expiration:
    - `%TEMP%`, `payload/`, and `session.json` are wiped.
-   - Re-running `python launcher.py` prints `BURNER FOLDER - STATUS: EXPIRED & DESTROYED` with the `Session ID`, `Expired At`, and `Cleanup Status`.
+   - `BURNER REPORT` includes `Cleanup status : SUCCESS` and `Payload status : WIPED`.
+   - Re-running `python launcher.py` prints `BURNER FOLDER - STATUS: EXPIRED & DESTROYED` with the `Session ID`, `Expired At`, `Cleanup Status`, and `Payload Status`.
 7. Return to root:
    ```powershell
    cd ..
@@ -83,7 +84,7 @@ Tests what happens when an external application (like Excel) holds an exclusive 
 2. Open `mission.csv` in **Microsoft Excel** while the countdown is running and leave it open.
 3. When the countdown hits `0`:
    - `launcher.py` prints `[INFO] Deferred cleanup reaper armed: files will be purged automatically once closed.`
-   - `BURNER REPORT` reports `Cleanup status : PARTIAL (DEFERRED_REAPER_ARMED)`.
+   - `BURNER REPORT` reports `Cleanup status : PARTIAL (DEFERRED_REAPER_ARMED)` (and `Payload status : WIPED` unless a payload file was also locked, in which case `Payload status : PARTIAL (REAPER_ARMED)`).
 4. **Close Excel:** Within ~1 second, the remaining locked file and `%TEMP%\burner_access_...` directory disappear automatically.
 
 ---
@@ -98,10 +99,28 @@ Produces `Burner_Share/` and a ready-to-share `Burner_Share.zip`.
 
 ---
 
-## 6. Automated Verification
+## 6. Overwrite Safety & Recovery Hardening
 
-Run the full lifecycle test suite covering all scenarios above:
+1. **Output/source overlap:** try `--output` equal to, inside, or containing the source folder; the creator exits with `[ERROR]` and leaves the source untouched.
+2. **Existing output:** re-running the same `--output` without `--force` fails with an `already exists` error; adding `--force` wipes the folder and regenerates it cleanly. Pointing `--output` at an existing file fails cleanly.
+3. **Tampered `session.json`:** edit an `ACTIVE` session's `temp_dir` to point at another folder (e.g., a `victim` directory you create in `` `%TEMP%` ``). Every filename must remain `burner_access_*` directly under the OS temp directory, so the victim folder is untouched and a `[WARNING] Ignoring unsafe temp_dir` line is printed.
+4. **Corrupt payload:** after creating a Burner, flip a byte in the **second** `.enc` file and launch it. Decryption aborts with `FAILED (DECRYPTION)`, the temp folder and `session.json` are removed, and `payload/` plus `launcher.py` remain intact.
+
+---
+
+## 7. Automated Verification
+
+Install dev tooling once, then run the full lifecycle suite (locked-file tests run on Windows only and are skipped on macOS/Linux):
 
 ```powershell
+pip install -r requirements-dev.txt
 python -m pytest -v
+```
+
+Lint/format checks:
+
+```powershell
+ruff check .
+ruff format --check .
+pylint create_burner.py launcher_template.py tests/test_burner_lifecycle.py
 ```
