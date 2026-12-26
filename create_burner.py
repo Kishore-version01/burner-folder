@@ -219,7 +219,8 @@ def interactive_wizard():
     print(" BURNER FOLDER CREATION WIZARD")
     print("=" * 65)
     print("This wizard will package any folder into a self-destructing Burner folder.")
-    print("Original files will remain untouched.\n")
+    print("Original files will remain untouched.")
+    print("Use only on files you own or are authorized to share/destroy.\n")
 
     # 1. Source folder
     while True:

@@ -52,6 +52,21 @@ Traditional file encryption tools require recipients to store and manage private
 > **This software is an experimental proof-of-concept (PoC), not a hardened DRM or military-grade secure deletion tool.**  
 > It was developed to explore whether time-bound file access can function **entirely locally without a central server**.
 
+### Responsible Use & Legal Notice
+
+> [!CAUTION]
+> **Authorized, Lawful, and Educational Use Only.**  
+> This tool is provided solely for research, education, and legitimate ephemeral sharing of files you own or are explicitly authorized to distribute and destroy.
+>
+> **Do not use this software for malicious or unlawful purposes**, including:
+> - Encrypting, locking, or deleting someone else's data without explicit authorization (e.g., ransomware-like behavior or extortion).
+> - Concealing contraband, evading lawful oversight, or obstructing investigations / destroying evidence subject to legal retention.
+> - Packaging, distributing, or concealing malware inside generated `launcher.py` scripts.
+>
+> **Recipients:** Only run `launcher.py` from sources you trust—it executes Python code locally and deletes files inside its own folder and temporary directory.
+>
+> *This notice expresses project intent and does not modify the [MIT License](LICENSE). Users are solely responsible for complying with all applicable laws and regulations. The authors and contributors assume no liability for misuse.*
+
 ### Fundamental Technical Limitations:
 
 1. **The Local DRM Paradox (Analog Hole & Memory)**:

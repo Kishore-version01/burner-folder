@@ -43,3 +43,7 @@ Please review [docs/threat-model.md](docs/threat-model.md) before reporting.
 - Forensic recovery of deleted files from unencrypted storage media or RAM dumps.
 - Power loss or simultaneous termination of both `launcher.py` and the watchdog prior to next launch.
 - Environment variable exposure when users opt into `BURNER_PASSWORD`.
+
+## Responsible Use
+
+This project is intended strictly for **lawful, authorized, educational, and research purposes**. It must not be used for malicious activity (such as unauthorized file encryption/deletion, extortion, evidence destruction, or malware delivery). Issues or requests seeking to repurpose the tool for abuse or evasion will be closed without support.
