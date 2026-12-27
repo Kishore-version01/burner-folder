@@ -12,7 +12,7 @@ If you believe you have found a security vulnerability, **please do not open a p
 
 1. **Fork and clone** the repository:
    ```bash
-   git clone https://github.com/<your-username>/burner-folder.git
+   git clone https://github.com/Kishore-version01/burner-folder.git
    cd burner-folder
    ```
 2. **Create a virtual environment** (recommended):
